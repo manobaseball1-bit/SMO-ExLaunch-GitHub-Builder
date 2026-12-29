@@ -36,20 +36,24 @@ jobs:
 
       - name: Build Code & Package RomFS
         run: |
-          rm -rf source misc releases pack_switch pack_emu build_yaml
+          rm -rf source misc releases pack_switch pack_emu build_yaml build_yaml_manifest.hpp
           mkdir -p releases
           VER="${{ github.ref_name }}"
 
           mkdir -p "pack_switch/atmosphere/contents/0100000000010000/romfs"
           mkdir -p "pack_emu/0100000000010000/SMO-Mod/romfs"
 
-          # 1. Compilation du code C++ (si présent dans mod_file/code/)
+          # 1. Compilation des fichiers YAML et préparation du RomFS
+          python3 mod_file/compiler/build_yaml.py
+
+          # 2. Compilation du module ExLaunch et du code C++
           if grep -qs '[^[:space:]]' mod_file/code/*.cpp; then
             grep -q 'exl_main' mod_file/code/*.cpp || { echo "::error::Il manque la fonction exl_main dans mod_file/code/"; exit 1; }
             cp -r exlaunch/source .
             cp -r exlaunch/misc .
             cp mod_file/compiler/heap.cpp source/program/
             cp mod_file/code/* source/program/
+            cp build_yaml_manifest.hpp source/program/compiled_yaml_files.hpp
             sed -i 's/__attribute__((section(".nx-module-name")))/__attribute__((section(".nx-module-name"), used))/' source/lib/module.cpp
             TOOLS=./switch-tools sh mod_file/compiler/build.sh
 
@@ -60,23 +64,9 @@ jobs:
             cp deploy/subsdk9 deploy/main.npdm "pack_emu/0100000000010000/SMO-Mod/exefs/"
           fi
 
-          # 2. Ajout des Shaders, Paramètres, etc. (si présents dans mod_file/romfs/)
-          if [ -d "mod_file/romfs" ]; then
-            mkdir -p "pack_switch/atmosphere/contents/0100000000010000/romfs"
-            cp -r mod_file/romfs/. "pack_switch/atmosphere/contents/0100000000010000/romfs/"
-            rm -f "pack_switch/atmosphere/contents/0100000000010000/romfs/.gitkeep"
-
-            mkdir -p "pack_emu/0100000000010000/SMO-Mod/romfs"
-            cp -r mod_file/romfs/. "pack_emu/0100000000010000/SMO-Mod/romfs/"
-            rm -f "pack_emu/0100000000010000/SMO-Mod/romfs/.gitkeep"
-          fi
-
-          # 3. Conversion des fichiers YAML (mod_file/yaml/) en BYML / SZS
-          python3 mod_file/compiler/build_yaml.py
-          if [ -d build_yaml ]; then
-            cp -r build_yaml/. "pack_switch/atmosphere/contents/0100000000010000/romfs/"
-            cp -r build_yaml/. "pack_emu/0100000000010000/SMO-Mod/romfs/"
-          fi
+          # 3. Ajout des fichiers RomFS copiés et compilés
+          cp -r build_yaml/. "pack_switch/atmosphere/contents/0100000000010000/romfs/"
+          cp -r build_yaml/. "pack_emu/0100000000010000/SMO-Mod/romfs/"
 
           # 4. Création des archives finales
           (cd pack_switch && zip -r "../releases/${VER}-Switch-Atmosphere.zip" .)
